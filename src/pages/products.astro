@@ -1,0 +1,101 @@
+---
+import Admin from '../layouts/Admin.astro';
+import { listProducts, upsertProduct, setProductActive } from '../lib/db';
+
+export const prerender = false;
+
+const env = (Astro.locals as any).runtime?.env as Env;
+const db = env?.DB;
+const siteUrl = env?.PUBLIC_SITE_URL || 'https://typixnode.com';
+
+let notice = '';
+if (Astro.request.method === 'POST' && db) {
+  const form = await Astro.request.formData();
+  const op = String(form.get('op') || '');
+  if (op === 'save') {
+    const sku = String(form.get('sku') || '').trim();
+    if (sku) {
+      await upsertProduct(db, {
+        sku,
+        name_en: String(form.get('name_en') || ''),
+        name_zh: String(form.get('name_zh') || ''),
+        name_ja: String(form.get('name_ja') || ''),
+        usd: Number(form.get('usd') || 0),
+        img: String(form.get('img') || '') || null,
+        active: form.get('active') ? 1 : 0,
+        sort: Number(form.get('sort') || 0),
+      });
+      notice = `已保存 ${sku}`;
+    }
+  } else if (op === 'toggle') {
+    const sku = String(form.get('sku') || '');
+    const active = String(form.get('active') || '') === '1';
+    await setProductActive(db, sku, active);
+    notice = `${sku} 已${active ? '上架' : '下架'}`;
+  }
+}
+
+const products = db ? await listProducts(db) : [];
+---
+<Admin title="商品价格" active="products">
+  <h1>商品价格管理</h1>
+  {notice && <p class="ok">✓ {notice}</p>}
+  <p class="muted" style="font-size:.82rem">改价后约 1 分钟内主站结账/购物车生效(/api/products 有 60s 缓存)。图片暂不可上传,填主站静态图路径(如 <code>/assets/keyboard.jpg</code>)。SKU id 用语义化小写英文。</p>
+
+  <table>
+    <thead>
+      <tr><th>图</th><th>SKU</th><th>名称(EN / 中 / 日)</th><th class="num">价格 $</th><th class="num">排序</th><th>状态</th><th>操作</th></tr>
+    </thead>
+    <tbody>
+      {products.map((p) => (
+        <tr>
+          <td>{p.img ? <img class="thumb" src={`${siteUrl}${p.img}`} alt="" /> : <span class="muted">—</span>}</td>
+          <td><code>{p.sku}</code></td>
+          <td>
+            <form method="POST" class="inline" style="flex-direction:column;align-items:stretch;gap:4px;min-width:240px">
+              <input type="hidden" name="op" value="save" />
+              <input type="hidden" name="sku" value={p.sku} />
+              <input name="name_en" value={p.name_en} placeholder="EN" />
+              <input name="name_zh" value={p.name_zh} placeholder="中文" />
+              <input name="name_ja" value={p.name_ja} placeholder="日本語" />
+              <input name="img" value={p.img ?? ''} placeholder="/assets/xxx.png" />
+              <div class="inline">
+                <input name="usd" type="number" min="0" value={p.usd} style="width:80px" title="价格(美元整数)" />
+                <input name="sort" type="number" value={p.sort} style="width:70px" title="排序" />
+                <label class="muted" style="display:flex;align-items:center;gap:4px;font-size:.8rem">
+                  <input type="checkbox" name="active" checked={p.active === 1} style="width:auto" /> 上架
+                </label>
+                <button type="submit">保存</button>
+              </div>
+            </form>
+          </td>
+          <td class="num">{p.usd}</td>
+          <td class="num">{p.sort}</td>
+          <td>{p.active ? <span class="pill on">上架</span> : <span class="pill off">下架</span>}</td>
+          <td>
+            <form method="POST" class="inline">
+              <input type="hidden" name="op" value="toggle" />
+              <input type="hidden" name="sku" value={p.sku} />
+              <input type="hidden" name="active" value={p.active ? '0' : '1'} />
+              <button type="submit" class="ghost">{p.active ? '下架' : '上架'}</button>
+            </form>
+          </td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+
+  <h2>新增商品</h2>
+  <form method="POST" class="inline" style="gap:8px;align-items:flex-end;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px">
+    <input type="hidden" name="op" value="save" />
+    <label style="flex:1;min-width:140px">SKU<input name="sku" placeholder="usb-cable" required /></label>
+    <label style="flex:1;min-width:140px">名称 EN<input name="name_en" placeholder="USB-C Cable" /></label>
+    <label style="flex:1;min-width:140px">名称 中<input name="name_zh" placeholder="USB-C 数据线" /></label>
+    <label style="flex:1;min-width:140px">名称 日<input name="name_ja" placeholder="USB-C ケーブル" /></label>
+    <label style="min-width:120px">图片路径<input name="img" placeholder="/assets/x.png" /></label>
+    <label style="width:90px">价格 $<input name="usd" type="number" min="0" value="0" /></label>
+    <label style="width:80px">排序<input name="sort" type="number" value="100" /></label>
+    <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" name="active" checked style="width:auto" /> 上架</label>
+    <button type="submit">新增</button>
+  </form>
+</Admin>

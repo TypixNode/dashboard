@@ -1,0 +1,28 @@
+{
+  // Admin dashboard worker. Binds the SAME production D1 database as the main
+  // site (typixnode-orders) so price edits and order/shipping updates are shared.
+  "name": "typixnode-dashboard",
+  "main": "./dist/_worker.js/index.js",
+  "compatibility_date": "2026-06-04",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page"
+  },
+  "observability": { "enabled": true },
+  "routes": [
+    { "pattern": "dash.typixnode.com", "custom_domain": true }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "typixnode-orders",
+      "database_id": "4f59b60c-8e55-4f5d-9436-1f423986d39b",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "PUBLIC_SITE_URL": "https://typixnode.com"
+  }
+}

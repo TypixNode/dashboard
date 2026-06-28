@@ -1,0 +1,63 @@
+---
+interface Props { title: string; active?: string }
+const { title, active = '' } = Astro.props;
+const nav = [
+  { href: '/', key: 'dashboard', label: '概览' },
+  { href: '/orders', key: 'orders', label: '待发货' },
+  { href: '/products', key: 'products', label: '商品价格' },
+];
+---
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>{title} · TypixNode Admin</title>
+    <style is:global>
+      :root{--bg:#0e1512;--panel:#16201b;--panel2:#1c2823;--line:#27332c;--ink:#e8efe9;--soft:#93a39a;--accent:#0bbf7a;--danger:#e2574c;--radius:14px}
+      *{box-sizing:border-box}
+      body{margin:0;font-family:system-ui,-apple-system,"Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.5}
+      a{color:var(--accent);text-decoration:none}
+      header{display:flex;align-items:center;gap:24px;padding:14px 24px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10}
+      header .brand{font-weight:800;font-size:1.05rem;letter-spacing:.02em}
+      header nav{display:flex;gap:6px}
+      header nav a{padding:7px 14px;border-radius:10px;color:var(--soft);font-weight:600}
+      header nav a.on{background:var(--panel2);color:var(--ink)}
+      main{max-width:1080px;margin:0 auto;padding:28px 24px 64px}
+      h1{font-size:1.4rem;margin:0 0 20px}
+      h2{font-size:1.05rem;margin:28px 0 12px;color:var(--soft);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+      .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;margin-bottom:8px}
+      .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px}
+      .card .k{color:var(--soft);font-size:.8rem;margin-bottom:6px}
+      .card .v{font-size:1.7rem;font-weight:800;font-variant-numeric:tabular-nums}
+      table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+      th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
+      th{color:var(--soft);font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;background:var(--panel2)}
+      tr:last-child td{border-bottom:0}
+      td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+      input,select{background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:9px;padding:7px 10px;font-size:.9rem;width:100%;font-family:inherit}
+      input:focus,select:focus{outline:0;border-color:var(--accent)}
+      button{background:var(--accent);color:#04140f;border:0;border-radius:9px;padding:8px 14px;font-weight:700;cursor:pointer;font-family:inherit;font-size:.9rem}
+      button.ghost{background:var(--panel2);color:var(--ink);border:1px solid var(--line)}
+      button:hover{filter:brightness(1.08)}
+      .pill{display:inline-block;padding:3px 9px;border-radius:20px;font-size:.74rem;font-weight:700}
+      .pill.paid{background:#0bbf7a22;color:var(--accent)}
+      .pill.off{background:#e2574c22;color:var(--danger)}
+      .pill.on{background:#0bbf7a22;color:var(--accent)}
+      .muted{color:var(--soft)}
+      img.thumb{width:38px;height:38px;object-fit:cover;border-radius:8px;background:var(--panel2)}
+      form.inline{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+      .ok{color:var(--accent)}
+    </style>
+  </head>
+  <body>
+    <header>
+      <span class="brand">⬡ TypixNode <span class="muted">Admin</span></span>
+      <nav>{nav.map((n) => <a href={n.href} class={active === n.key ? 'on' : ''}>{n.label}</a>)}</nav>
+    </header>
+    <main>
+      <slot />
+    </main>
+  </body>
+</html>

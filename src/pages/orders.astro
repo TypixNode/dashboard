@@ -1,0 +1,75 @@
+---
+import Admin from '../layouts/Admin.astro';
+import { listToShip, markShipped } from '../lib/db';
+import { money, dt } from '../lib/fmt';
+
+export const prerender = false;
+
+const env = (Astro.locals as any).runtime?.env as Env;
+const db = env?.DB;
+
+let notice = '';
+if (Astro.request.method === 'POST' && db) {
+  const form = await Astro.request.formData();
+  const orderId = String(form.get('orderId') || '');
+  const carrier = String(form.get('carrier') || '');
+  const trackingNumber = String(form.get('tracking_number') || '');
+  const trackingUrl = String(form.get('tracking_url') || '');
+  if (orderId) {
+    await markShipped(db, orderId, carrier, trackingNumber, trackingUrl);
+    notice = `订单 ${orderId.slice(0, 14)}… 已标记为已发货`;
+  }
+}
+
+function parseItems(json: string): Array<{ name: string; qty: number }> {
+  try { return JSON.parse(json).map((l: any) => ({ name: l.name, qty: l.qty })); } catch { return []; }
+}
+function parseShipping(json: string | null): string {
+  if (!json) return '—';
+  try {
+    const s = JSON.parse(json);
+    const a = s.address ?? s;
+    return [a.line1, a.line2, a.city, a.state, a.postal_code, a.country].filter(Boolean).join(', ') || '—';
+  } catch { return '—'; }
+}
+
+const orders = db ? await listToShip(db) : [];
+---
+<Admin title="待发货" active="orders">
+  <h1>待发货订单 <span class="muted">({orders.length})</span></h1>
+  {notice && <p class="ok">✓ {notice}</p>}
+  {orders.length === 0 ? (
+    <p class="muted">没有待发货的订单 🎉</p>
+  ) : (
+    <table>
+      <thead>
+        <tr><th>订单 / 时间</th><th>客户</th><th>商品</th><th>收货地址</th><th>填单号发货</th></tr>
+      </thead>
+      <tbody>
+        {orders.map((o) => (
+          <tr>
+            <td>
+              <code>{o.id.slice(0, 14)}…</code><br />
+              <span class="muted" style="font-size:.78rem">{dt(o.paid_at)} · {money(o.amount_total)}</span>
+            </td>
+            <td>
+              {o.customer_name ?? '—'}<br />
+              <span class="muted" style="font-size:.78rem">{o.email ?? ''}</span>
+            </td>
+            <td>{parseItems(o.items).map((i) => <div>{i.name} × {i.qty}</div>)}</td>
+            <td class="muted" style="font-size:.8rem;max-width:200px">{parseShipping(o.shipping)}</td>
+            <td>
+              <form method="POST" class="inline">
+                <input type="hidden" name="orderId" value={o.id} />
+                <input name="carrier" placeholder="承运商" style="width:90px" />
+                <input name="tracking_number" placeholder="单号" style="width:130px" />
+                <input name="tracking_url" placeholder="跟踪链接(选)" style="width:130px" />
+                <button type="submit">发货</button>
+              </form>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )}
+</Admin>

@@ -1,0 +1,19 @@
+{
+  "name": "typixnode-dashboard",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro build && wrangler dev",
+    "deploy": "astro build && wrangler deploy"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "^12.6.13",
+    "astro": "^5.9.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.59.2"
+  }
+}

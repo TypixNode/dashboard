@@ -1,0 +1,48 @@
+---
+import Admin from '../layouts/Admin.astro';
+import { revenueStats, listRecentPaid } from '../lib/db';
+import { money, dt } from '../lib/fmt';
+
+export const prerender = false;
+
+const env = (Astro.locals as any).runtime?.env as Env;
+const db = env?.DB;
+const nowIso = new Date().toISOString();
+
+let stats = { totalCents: 0, weekCents: 0, monthCents: 0, totalCount: 0 };
+let recent: any[] = [];
+if (db) {
+  stats = await revenueStats(db, nowIso);
+  recent = await listRecentPaid(db, 10);
+}
+---
+<Admin title="概览" active="dashboard">
+  <h1>收入概览</h1>
+  <div class="cards">
+    <div class="card"><div class="k">总收入</div><div class="v">{money(stats.totalCents)}</div></div>
+    <div class="card"><div class="k">近 30 天</div><div class="v">{money(stats.monthCents)}</div></div>
+    <div class="card"><div class="k">近 7 天</div><div class="v">{money(stats.weekCents)}</div></div>
+    <div class="card"><div class="k">已付订单数</div><div class="v">{stats.totalCount}</div></div>
+  </div>
+  <p class="muted" style="font-size:.8rem;margin-top:4px">收入按已付款(status=paid)订单的金额汇总。货币为下单时币种(主要 USD)。</p>
+
+  <h2>最近已付订单</h2>
+  {recent.length === 0 ? (
+    <p class="muted">暂无已付订单。</p>
+  ) : (
+    <table>
+      <thead><tr><th>订单</th><th>邮箱</th><th class="num">金额</th><th>渠道</th><th>付款时间</th></tr></thead>
+      <tbody>
+        {recent.map((o) => (
+          <tr>
+            <td><code>{o.id.slice(0, 14)}…</code></td>
+            <td>{o.email ?? '—'}</td>
+            <td class="num">{money(o.amount_total)}</td>
+            <td>{o.provider ?? '—'}</td>
+            <td class="muted">{dt(o.paid_at)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )}
+</Admin>
