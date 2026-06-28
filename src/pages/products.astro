@@ -1,6 +1,9 @@
 ---
 import Admin from '../layouts/Admin.astro';
-import { listProducts, upsertProduct, setProductActive } from '../lib/db';
+import {
+  listProducts, upsertProduct, setProductActive,
+  listOptionValues, upsertOptionValue, setOptionActive, type OptionValueRow,
+} from '../lib/db';
 
 export const prerender = false;
 
@@ -32,10 +35,50 @@ if (Astro.request.method === 'POST' && db) {
     const active = String(form.get('active') || '') === '1';
     await setProductActive(db, sku, active);
     notice = `${sku} 已${active ? '上架' : '下架'}`;
+  } else if (op === 'opt-save') {
+    // Create/update one option value (delta + labels + note + default + sort + active).
+    const product_sku = String(form.get('product_sku') || '').trim();
+    const group_key = String(form.get('group_key') || '').trim();
+    const value_key = String(form.get('value_key') || '').trim();
+    if (product_sku && group_key && value_key) {
+      await upsertOptionValue(db, {
+        product_sku, group_key, value_key,
+        group_label_en: String(form.get('group_label_en') || ''),
+        group_label_zh: String(form.get('group_label_zh') || ''),
+        group_label_ja: String(form.get('group_label_ja') || ''),
+        label_en: String(form.get('label_en') || ''),
+        label_zh: String(form.get('label_zh') || ''),
+        label_ja: String(form.get('label_ja') || ''),
+        delta_usd: Number(form.get('delta_usd') || 0),
+        note_en: String(form.get('note_en') || '') || null,
+        note_zh: String(form.get('note_zh') || '') || null,
+        note_ja: String(form.get('note_ja') || '') || null,
+        required: form.get('required') ? 1 : 0,
+        is_default: form.get('is_default') ? 1 : 0,
+        sort: Number(form.get('sort') || 0),
+        active: form.get('active') ? 1 : 0,
+      });
+      notice = `已保存选项 ${product_sku} / ${group_key} / ${value_key}（约 1 分钟内主站生效）`;
+    }
+  } else if (op === 'opt-toggle') {
+    await setOptionActive(
+      db,
+      String(form.get('product_sku') || ''),
+      String(form.get('group_key') || ''),
+      String(form.get('value_key') || ''),
+      String(form.get('active') || '') === '1'
+    );
+    notice = '选项状态已更新';
   }
 }
 
 const products = db ? await listProducts(db) : [];
+const allOptions = db ? await listOptionValues(db) : [];
+// Group option rows by sku -> groupKey for rendering under each product.
+const optsBySku: Record<string, Record<string, OptionValueRow[]>> = {};
+for (const r of allOptions) {
+  ((optsBySku[r.product_sku] ||= {})[r.group_key] ||= []).push(r);
+}
 ---
 <Admin title="商品价格" active="products">
   <h1>商品价格管理</h1>
@@ -98,4 +141,73 @@ const products = db ? await listProducts(db) : [];
     <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" name="active" checked style="width:auto" /> 上架</label>
     <button type="submit">新增</button>
   </form>
+
+  <h2 style="margin-top:34px">选配价格（单 SKU + 选项）</h2>
+  <p class="muted" style="font-size:.82rem">附加配件的加价(delta)走数据库,不再写死。基价在上表(如 <code>typixdeck</code> = 机身价),每个选项值在基价上 <b>+delta</b>。改完约 1 分钟主站结账/配置器同步。每个组只有一个默认值。</p>
+
+  {Object.keys(optsBySku).map((sku) => (
+    <div style="background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:18px">
+      <h3 style="margin:0 0 10px">产品 <code>{sku}</code> 的选项</h3>
+      {Object.keys(optsBySku[sku]).map((gk) => (
+        <div style="margin-bottom:14px">
+          <div style="font-weight:700;margin-bottom:6px">{gk} <span class="muted" style="font-weight:400">（{optsBySku[sku][gk][0]?.group_label_zh || ''}）</span></div>
+          <table>
+            <thead>
+              <tr><th>值 key</th><th>名称(EN / 中 / 日)</th><th class="num">+$ delta</th><th>提示(中)</th><th>默认</th><th>必选</th><th class="num">排序</th><th>状态</th><th>操作</th></tr>
+            </thead>
+            <tbody>
+              {optsBySku[sku][gk].map((v) => (
+                <tr>
+                  <td><code>{v.value_key}</code></td>
+                  <td>
+                    <form method="POST" id={`optf-${sku}-${gk}-${v.value_key}`} class="inline" style="flex-direction:column;align-items:stretch;gap:3px;min-width:220px">
+                      <input type="hidden" name="op" value="opt-save" />
+                      <input type="hidden" name="product_sku" value={sku} />
+                      <input type="hidden" name="group_key" value={gk} />
+                      <input type="hidden" name="value_key" value={v.value_key} />
+                      <input type="hidden" name="group_label_en" value={v.group_label_en} />
+                      <input type="hidden" name="group_label_zh" value={v.group_label_zh} />
+                      <input type="hidden" name="group_label_ja" value={v.group_label_ja} />
+                      <input name="label_en" value={v.label_en} placeholder="EN" />
+                      <input name="label_zh" value={v.label_zh} placeholder="中文" />
+                      <input name="label_ja" value={v.label_ja} placeholder="日本語" />
+                    </form>
+                  </td>
+                  <td class="num"><input form={`optf-${sku}-${gk}-${v.value_key}`} name="delta_usd" type="number" value={v.delta_usd} style="width:74px" /></td>
+                  <td><input form={`optf-${sku}-${gk}-${v.value_key}`} name="note_zh" value={v.note_zh ?? ''} placeholder="(可选)" style="min-width:160px" />
+                    <input form={`optf-${sku}-${gk}-${v.value_key}`} type="hidden" name="note_en" value={v.note_en ?? ''} />
+                    <input form={`optf-${sku}-${gk}-${v.value_key}`} type="hidden" name="note_ja" value={v.note_ja ?? ''} />
+                  </td>
+                  <td><input form={`optf-${sku}-${gk}-${v.value_key}`} type="checkbox" name="is_default" checked={v.is_default === 1} style="width:auto" /></td>
+                  <td><input form={`optf-${sku}-${gk}-${v.value_key}`} type="checkbox" name="required" checked={v.required === 1} style="width:auto" /></td>
+                  <td class="num"><input form={`optf-${sku}-${gk}-${v.value_key}`} name="sort" type="number" value={v.sort} style="width:64px" /></td>
+                  <td>
+                    <input form={`optf-${sku}-${gk}-${v.value_key}`} type="checkbox" name="active" checked={v.active === 1} style="width:auto" title="上架" />
+                    {v.active ? <span class="pill on">上架</span> : <span class="pill off">下架</span>}
+                  </td>
+                  <td><button form={`optf-${sku}-${gk}-${v.value_key}`} type="submit">保存</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <form method="POST" class="inline" style="gap:6px;align-items:flex-end;flex-wrap:wrap;margin-top:8px">
+            <input type="hidden" name="op" value="opt-save" />
+            <input type="hidden" name="product_sku" value={sku} />
+            <input type="hidden" name="group_key" value={gk} />
+            <input type="hidden" name="group_label_en" value={optsBySku[sku][gk][0]?.group_label_en || ''} />
+            <input type="hidden" name="group_label_zh" value={optsBySku[sku][gk][0]?.group_label_zh || ''} />
+            <input type="hidden" name="group_label_ja" value={optsBySku[sku][gk][0]?.group_label_ja || ''} />
+            <label style="width:120px">值 key<input name="value_key" placeholder="ram8g" required /></label>
+            <label style="min-width:120px">名称 EN<input name="label_en" placeholder="..." /></label>
+            <label style="min-width:120px">名称 中<input name="label_zh" placeholder="..." /></label>
+            <label style="min-width:120px">名称 日<input name="label_ja" placeholder="..." /></label>
+            <label style="width:90px">+$ delta<input name="delta_usd" type="number" value="0" /></label>
+            <label style="width:70px">排序<input name="sort" type="number" value="9" /></label>
+            <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" name="active" checked style="width:auto" /> 上架</label>
+            <button type="submit">新增值</button>
+          </form>
+        </div>
+      ))}
+    </div>
+  ))}
 </Admin>

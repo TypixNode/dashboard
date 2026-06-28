@@ -31,6 +31,106 @@ export interface Order {
   shipped_at: string | null;
 }
 
+// ---- Product options (configurable SKUs: deltas live in D1, not hard-coded) ----
+export interface OptionValueRow {
+  product_sku: string;
+  group_key: string;
+  value_key: string;
+  group_label_en: string;
+  group_label_zh: string;
+  group_label_ja: string;
+  label_en: string;
+  label_zh: string;
+  label_ja: string;
+  delta_usd: number;
+  note_en: string | null;
+  note_zh: string | null;
+  note_ja: string | null;
+  required: number;
+  is_default: number;
+  sort: number;
+  active: number;
+  updated_at: string | null;
+}
+
+export async function listOptionValues(db: D1Database, sku?: string): Promise<OptionValueRow[]> {
+  const q = sku
+    ? db.prepare('SELECT * FROM product_option_values WHERE product_sku = ? ORDER BY group_key, sort, value_key').bind(sku)
+    : db.prepare('SELECT * FROM product_option_values ORDER BY product_sku, group_key, sort, value_key');
+  const rs = await q.all();
+  return (rs.results ?? []) as unknown as OptionValueRow[];
+}
+
+export async function upsertOptionValue(
+  db: D1Database,
+  r: Partial<OptionValueRow> & { product_sku: string; group_key: string; value_key: string }
+): Promise<void> {
+  const now = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO product_option_values
+        (product_sku, group_key, value_key,
+         group_label_en, group_label_zh, group_label_ja,
+         label_en, label_zh, label_ja, delta_usd,
+         note_en, note_zh, note_ja, required, is_default, sort, active, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(product_sku, group_key, value_key) DO UPDATE SET
+         group_label_en=excluded.group_label_en, group_label_zh=excluded.group_label_zh, group_label_ja=excluded.group_label_ja,
+         label_en=excluded.label_en, label_zh=excluded.label_zh, label_ja=excluded.label_ja,
+         delta_usd=excluded.delta_usd,
+         note_en=excluded.note_en, note_zh=excluded.note_zh, note_ja=excluded.note_ja,
+         required=excluded.required, is_default=excluded.is_default, sort=excluded.sort,
+         active=excluded.active, updated_at=excluded.updated_at`
+    )
+    .bind(
+      r.product_sku,
+      r.group_key,
+      r.value_key,
+      r.group_label_en ?? '',
+      r.group_label_zh ?? '',
+      r.group_label_ja ?? '',
+      r.label_en ?? '',
+      r.label_zh ?? '',
+      r.label_ja ?? '',
+      Math.floor(Number(r.delta_usd) || 0),
+      r.note_en || null,
+      r.note_zh || null,
+      r.note_ja || null,
+      r.required ? 1 : 0,
+      r.is_default ? 1 : 0,
+      Math.floor(Number(r.sort) || 0),
+      r.active ? 1 : 0,
+      now
+    )
+    .run();
+  // A group has exactly one default: clear the flag on the other rows of this group.
+  if (r.is_default) {
+    await db
+      .prepare(
+        `UPDATE product_option_values SET is_default = 0, updated_at = ?
+          WHERE product_sku = ? AND group_key = ? AND value_key != ?`
+      )
+      .bind(now, r.product_sku, r.group_key, r.value_key)
+      .run();
+  }
+}
+
+export async function setOptionActive(
+  db: D1Database,
+  sku: string,
+  groupKey: string,
+  valueKey: string,
+  active: boolean
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE product_option_values SET active = ?, updated_at = ?
+        WHERE product_sku = ? AND group_key = ? AND value_key = ?`
+    )
+    .bind(active ? 1 : 0, new Date().toISOString(), sku, groupKey, valueKey)
+    .run();
+}
+
 // ---- Products ----
 export async function listProducts(db: D1Database): Promise<Product[]> {
   const rs = await db.prepare('SELECT * FROM products ORDER BY sort, sku').all();
