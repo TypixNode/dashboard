@@ -1,7 +1,7 @@
 ---
 import Admin from '../layouts/Admin.astro';
 import {
-  listProducts, upsertProduct, setProductActive,
+  listProducts, upsertProduct, setProductActive, listPriceAdditions,
   listOptionValues, upsertOptionValue, setOptionActive, type OptionValueRow,
 } from '../lib/db';
 
@@ -73,6 +73,10 @@ if (Astro.request.method === 'POST' && db) {
 }
 
 const products = db ? await listProducts(db) : [];
+// Additive price previews per SKU: base + each option delta = combined total
+// (e.g. typixdeck 119 + CM0 40 = 159). Shown in the price column so configurable
+// products read as "base + 选配", NOT as separate CM0/CM4/CM5 SKUs.
+const priceAdds = db ? await listPriceAdditions(db) : {};
 const allOptions = db ? await listOptionValues(db) : [];
 // Group option rows by sku -> groupKey for rendering under each product.
 const optsBySku: Record<string, Record<string, OptionValueRow[]>> = {};
@@ -87,7 +91,7 @@ for (const r of allOptions) {
 
   <table>
     <thead>
-      <tr><th>图</th><th>SKU</th><th>名称(EN / 中 / 日)</th><th class="num">价格 $</th><th class="num">排序</th><th>状态</th><th>操作</th></tr>
+      <tr><th>图</th><th>SKU</th><th>名称(EN / 中 / 日)</th><th class="num">价格 $（基价 + 选配）</th><th class="num">排序</th><th>状态</th><th>操作</th></tr>
     </thead>
     <tbody>
       {products.map((p) => (
@@ -112,7 +116,15 @@ for (const r of allOptions) {
               </div>
             </form>
           </td>
-          <td class="num">{p.usd}</td>
+          <td class="num">
+            <div><b>{p.usd}</b> <span class="muted" style="font-size:.72rem">基价</span></div>
+            {(priceAdds[p.sku] || []).filter((a) => a.delta_usd !== 0).map((a) => (
+              <div class="muted" style="font-size:.74rem;white-space:nowrap">
+                {p.usd} + {a.delta_usd} = <b style="color:var(--ink,inherit)">{a.total_usd}</b>
+                <span style="opacity:.7"> · {a.value_key}{a.active === 0 ? '(下架)' : ''}</span>
+              </div>
+            ))}
+          </td>
           <td class="num">{p.sort}</td>
           <td>{p.active ? <span class="pill on">上架</span> : <span class="pill off">下架</span>}</td>
           <td>

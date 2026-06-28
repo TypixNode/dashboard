@@ -137,6 +137,53 @@ export async function listProducts(db: D1Database): Promise<Product[]> {
   return (rs.results ?? []) as unknown as Product[];
 }
 
+/** One "base + delta = total" preview line for a configurable product's option. */
+export interface PriceAdditionRow {
+  group_key: string;
+  value_key: string;
+  label_zh: string;
+  delta_usd: number;
+  total_usd: number; // base (products.usd) + delta_usd
+  is_default: number;
+  active: number;
+}
+
+/**
+ * For each product SKU, the additive price previews derived from its
+ * product_option_values: base price + each option's delta = combined total
+ * (e.g. typixdeck 119 + CM0 40 = 159). Used by the dashboard product table to
+ * SHOW the addition instead of carrying CM0/CM4/CM5 as separate SKUs.
+ * Returns a map sku -> rows[]; SKUs without options are absent from the map.
+ */
+export async function listPriceAdditions(
+  db: D1Database
+): Promise<Record<string, PriceAdditionRow[]>> {
+  const rs = await db
+    .prepare(
+      `SELECT pov.product_sku, pov.group_key, pov.value_key, pov.label_zh,
+              pov.delta_usd, pov.is_default, pov.active,
+              (p.usd + pov.delta_usd) AS total_usd
+         FROM product_option_values pov
+         JOIN products p ON p.sku = pov.product_sku
+        ORDER BY pov.product_sku, pov.group_key, pov.sort, pov.value_key`
+    )
+    .all();
+  const rows = (rs.results ?? []) as unknown as Array<PriceAdditionRow & { product_sku: string }>;
+  const map: Record<string, PriceAdditionRow[]> = {};
+  for (const r of rows) {
+    (map[r.product_sku] ||= []).push({
+      group_key: r.group_key,
+      value_key: r.value_key,
+      label_zh: r.label_zh,
+      delta_usd: Number(r.delta_usd) || 0,
+      total_usd: Number(r.total_usd) || 0,
+      is_default: r.is_default,
+      active: r.active,
+    });
+  }
+  return map;
+}
+
 export async function getProduct(db: D1Database, sku: string): Promise<Product | null> {
   const r = await db.prepare('SELECT * FROM products WHERE sku = ?').bind(sku).first();
   return (r as unknown as Product) ?? null;
