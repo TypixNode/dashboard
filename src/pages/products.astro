@@ -88,6 +88,7 @@ for (const r of allOptions) {
   <h1>商品价格管理</h1>
   {notice && <p class="ok">✓ {notice}</p>}
   <p class="muted" style="font-size:.82rem">改价后约 1 分钟内主站结账/购物车生效(/api/products 有 60s 缓存)。图片暂不可上传,填主站静态图路径(如 <code>/assets/keyboard.jpg</code>)。SKU id 用语义化小写英文。</p>
+  <p class="muted" id="fxNote" style="font-size:.82rem">价格单位为美元(USD)。CNY 换算加载中……收款始终以 USD 计,仅供参考。</p>
 
   <table>
     <thead>
@@ -107,7 +108,7 @@ for (const r of allOptions) {
               <input name="name_ja" value={p.name_ja} placeholder="日本語" />
               <input name="img" value={p.img ?? ''} placeholder="/assets/xxx.png" />
               <div class="inline">
-                <input name="usd" type="number" min="0" value={p.usd} style="width:80px" title="价格(美元整数)" />
+                <input name="usd" type="number" min="0" value={p.usd} style="width:80px" title="价格(美元整数)" data-usd-cny />
                 <input name="sort" type="number" value={p.sort} style="width:70px" title="排序" />
                 <label class="muted" style="display:flex;align-items:center;gap:4px;font-size:.8rem">
                   <input type="checkbox" name="active" checked={p.active === 1} style="width:auto" /> 上架
@@ -148,7 +149,7 @@ for (const r of allOptions) {
     <label style="flex:1;min-width:140px">名称 中<input name="name_zh" placeholder="USB-C 数据线" /></label>
     <label style="flex:1;min-width:140px">名称 日<input name="name_ja" placeholder="USB-C ケーブル" /></label>
     <label style="min-width:120px">图片路径<input name="img" placeholder="/assets/x.png" /></label>
-    <label style="width:90px">价格 $<input name="usd" type="number" min="0" value="0" /></label>
+    <label style="min-width:96px">价格 $<input name="usd" type="number" min="0" value="0" data-usd-cny /></label>
     <label style="width:80px">排序<input name="sort" type="number" value="100" /></label>
     <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" name="active" checked style="width:auto" /> 上架</label>
     <button type="submit">新增</button>
@@ -185,7 +186,7 @@ for (const r of allOptions) {
                       <input name="label_ja" value={v.label_ja} placeholder="日本語" />
                     </form>
                   </td>
-                  <td class="num"><input form={`optf-${sku}-${gk}-${v.value_key}`} name="delta_usd" type="number" value={v.delta_usd} style="width:74px" /></td>
+                  <td class="num"><input form={`optf-${sku}-${gk}-${v.value_key}`} name="delta_usd" type="number" value={v.delta_usd} style="width:74px" data-usd-cny /></td>
                   <td><input form={`optf-${sku}-${gk}-${v.value_key}`} name="note_zh" value={v.note_zh ?? ''} placeholder="(可选)" style="min-width:160px" />
                     <input form={`optf-${sku}-${gk}-${v.value_key}`} type="hidden" name="note_en" value={v.note_en ?? ''} />
                     <input form={`optf-${sku}-${gk}-${v.value_key}`} type="hidden" name="note_ja" value={v.note_ja ?? ''} />
@@ -213,7 +214,7 @@ for (const r of allOptions) {
             <label style="min-width:120px">名称 EN<input name="label_en" placeholder="..." /></label>
             <label style="min-width:120px">名称 中<input name="label_zh" placeholder="..." /></label>
             <label style="min-width:120px">名称 日<input name="label_ja" placeholder="..." /></label>
-            <label style="width:90px">+$ delta<input name="delta_usd" type="number" value="0" /></label>
+            <label style="min-width:96px">+$ delta<input name="delta_usd" type="number" value="0" data-usd-cny /></label>
             <label style="width:70px">排序<input name="sort" type="number" value="9" /></label>
             <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" name="active" checked style="width:auto" /> 上架</label>
             <button type="submit">新增值</button>
@@ -222,4 +223,51 @@ for (const r of allOptions) {
       ))}
     </div>
   ))}
+
+  <script define:vars={{ siteUrl }}>
+    // Live CNY hint next to every USD input (display only — for the operator's
+    // convenience). Rate comes from the main site's /api/fx (cached ~6h), falls
+    // back to a fixed 7.2 if unavailable. Updates live as you type.
+    (function () {
+      var rate = 7.2, live = false;
+      function cny(v) {
+        var y = (Number(v) || 0) * rate;
+        return "≈ ¥" + y.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
+      }
+      function render(input) {
+        var hint = input.__cny;
+        if (!hint) {
+          hint = document.createElement("span");
+          hint.className = "cny-hint";
+          input.insertAdjacentElement("afterend", hint);
+          input.__cny = hint;
+        }
+        hint.textContent = cny(input.value);
+        hint.title = "按 1 USD ≈ ¥" + rate + (live ? "（实时汇率）" : "（离线估算）");
+      }
+      function renderAll() {
+        document.querySelectorAll("input[data-usd-cny]").forEach(render);
+        var note = document.getElementById("fxNote");
+        if (note) {
+          note.textContent = live
+            ? "价格单位为美元(USD)。CNY 换算按 1 USD ≈ ¥" + rate + "（实时汇率，仅供参考，收款始终以 USD 计）。"
+            : "价格单位为美元(USD)。汇率源暂不可用，CNY 按离线估算 1 USD ≈ ¥" + rate + "（仅供参考，收款以 USD 计）。";
+        }
+      }
+      renderAll();
+      fetch(siteUrl + "/api/fx", { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) {
+          if (j && j.rates && typeof j.rates.CNY === "number" && j.rates.CNY > 0) {
+            rate = j.rates.CNY; live = !!j.live;
+          }
+          renderAll();
+        })
+        .catch(function () {});
+      document.addEventListener("input", function (e) {
+        var t = e.target;
+        if (t && t.matches && t.matches("input[data-usd-cny]")) render(t);
+      });
+    })();
+  </script>
 </Admin>
