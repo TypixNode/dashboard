@@ -9,6 +9,10 @@ export interface Product {
   img: string | null;
   active: number;
   sort: number;
+  /** Limited-time sale price (whole USD). null = no promo. Must be < usd to apply. */
+  promo_usd: number | null;
+  /** ISO 8601 datetime the promo ends (UTC). null = no expiry (still needs promo_usd). */
+  promo_ends: string | null;
   updated_at: string | null;
 }
 
@@ -191,13 +195,18 @@ export async function getProduct(db: D1Database, sku: string): Promise<Product |
 
 export async function upsertProduct(db: D1Database, p: Partial<Product> & { sku: string }): Promise<void> {
   const now = new Date().toISOString();
+  // Promo is optional: a positive sale price (< base is enforced downstream by
+  // catalog.ts) and an optional ISO end datetime. Empty / non-positive -> no promo.
+  const promoUsd = p.promo_usd != null && Number(p.promo_usd) > 0 ? Math.floor(Number(p.promo_usd)) : null;
+  const promoEnds = p.promo_ends ? String(p.promo_ends) : null;
   await db
     .prepare(
-      `INSERT INTO products (sku, name_en, name_zh, name_ja, usd, img, active, sort, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO products (sku, name_en, name_zh, name_ja, usd, img, active, sort, promo_usd, promo_ends, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(sku) DO UPDATE SET
          name_en=excluded.name_en, name_zh=excluded.name_zh, name_ja=excluded.name_ja,
          usd=excluded.usd, img=excluded.img, active=excluded.active, sort=excluded.sort,
+         promo_usd=excluded.promo_usd, promo_ends=excluded.promo_ends,
          updated_at=excluded.updated_at`
     )
     .bind(
@@ -209,6 +218,8 @@ export async function upsertProduct(db: D1Database, p: Partial<Product> & { sku:
       p.img ?? null,
       p.active ? 1 : 0,
       Math.floor(Number(p.sort) || 0),
+      promoUsd,
+      promoEnds,
       now
     )
     .run();
