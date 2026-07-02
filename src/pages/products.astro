@@ -27,6 +27,8 @@ if (Astro.request.method === 'POST' && db) {
         img: String(form.get('img') || '') || null,
         active: form.get('active') ? 1 : 0,
         sort: Number(form.get('sort') || 0),
+        promo_usd: form.get('promo_usd') && Number(form.get('promo_usd')) > 0 ? Number(form.get('promo_usd')) : null,
+        promo_ends: String(form.get('promo_ends') || '') || null,
       });
       notice = `已保存 ${sku}`;
     }
@@ -73,6 +75,19 @@ if (Astro.request.method === 'POST' && db) {
 }
 
 const products = db ? await listProducts(db) : [];
+// A promo is live when promo_usd is a positive amount below the base price AND
+// the end datetime is null (no expiry) or still in the future. Mirrors catalog.ts.
+const nowMs = Date.now();
+function promoActive(p: { usd: number; promo_usd: number | null; promo_ends: string | null }): boolean {
+  if (p.promo_usd == null) return false;
+  const v = Number(p.promo_usd);
+  if (!(v > 0) || v >= p.usd) return false;
+  if (p.promo_ends) {
+    const t = Date.parse(p.promo_ends);
+    if (Number.isFinite(t) && t <= nowMs) return false;
+  }
+  return true;
+}
 // Additive price previews per SKU: base + each option delta = combined total
 // (e.g. typixdeck 119 + CM0 40 = 159). Shown in the price column so configurable
 // products read as "base + 选配", NOT as separate CM0/CM4/CM5 SKUs.
@@ -89,6 +104,7 @@ for (const r of allOptions) {
   {notice && <p class="ok">✓ {notice}</p>}
   <p class="muted" style="font-size:.82rem">改价后约 1 分钟内主站结账/购物车生效(/api/products 有 60s 缓存)。图片暂不可上传,填主站静态图路径(如 <code>/assets/keyboard.jpg</code>)。SKU id 用语义化小写英文。</p>
   <p class="muted" id="fxNote" style="font-size:.82rem">价格单位为美元(USD)。CNY 换算加载中……收款始终以 USD 计,仅供参考。</p>
+  <p class="muted" style="font-size:.82rem">限时优惠:填「优惠价 $」(须低于基价)+ 可选「截止时间」即生效,主站自动显示划线原价 + 优惠价 + 悬停截止时间,后端按优惠价收款。留空「优惠价」= 取消优惠。截止时间为你本地时区,存储自动转 UTC。配件/选项(TF 卡 / SSD / CM 模块)不参与优惠。</p>
 
   <table>
     <thead>
@@ -107,6 +123,11 @@ for (const r of allOptions) {
               <input name="name_zh" value={p.name_zh} placeholder="中文" />
               <input name="name_ja" value={p.name_ja} placeholder="日本語" />
               <input name="img" value={p.img ?? ''} placeholder="/assets/xxx.png" />
+              <div class="inline" style="gap:6px">
+                <input name="promo_usd" type="number" min="0" value={p.promo_usd ?? ''} placeholder="优惠价$" style="width:82px" title="限时优惠价(美元,须低于基价才生效;留空=无优惠)" data-usd-cny />
+                <input type="datetime-local" data-promo-local value="" style="flex:1;min-width:168px" title="优惠截止时间(你的本地时区,留空=长期有效)" />
+                <input type="hidden" name="promo_ends" data-promo-iso value={p.promo_ends ?? ''} />
+              </div>
               <div class="inline">
                 <input name="usd" type="number" min="0" value={p.usd} style="width:80px" title="价格(美元整数)" data-usd-cny />
                 <input name="sort" type="number" value={p.sort} style="width:70px" title="排序" />
@@ -119,6 +140,16 @@ for (const r of allOptions) {
           </td>
           <td class="num">
             <div><b>{p.usd}</b> <span class="muted" style="font-size:.72rem">基价</span></div>
+            {promoActive(p) && (
+              <div style="font-size:.74rem;color:var(--danger);white-space:nowrap">
+                🔥 限时 <b>${p.promo_usd}</b>{p.promo_ends
+                  ? <> · 截止 <span data-iso-display={p.promo_ends}>{p.promo_ends}</span></>
+                  : <> · 长期</>}
+              </div>
+            )}
+            {p.promo_usd != null && !promoActive(p) && (
+              <div class="muted" style="font-size:.72rem">优惠未生效(需低于基价且未过期)</div>
+            )}
             {(priceAdds[p.sku] || []).filter((a) => a.delta_usd !== 0).map((a) => (
               <div class="muted" style="font-size:.74rem;white-space:nowrap">
                 {p.usd} + {a.delta_usd} = <b style="color:var(--ink,inherit)">{a.total_usd}</b>
@@ -150,6 +181,8 @@ for (const r of allOptions) {
     <label style="flex:1;min-width:140px">名称 日<input name="name_ja" placeholder="USB-C ケーブル" /></label>
     <label style="min-width:120px">图片路径<input name="img" placeholder="/assets/x.png" /></label>
     <label style="min-width:96px">价格 $<input name="usd" type="number" min="0" value="0" data-usd-cny /></label>
+    <label style="min-width:96px">优惠价 $<input name="promo_usd" type="number" min="0" value="" placeholder="(可选)" data-usd-cny /></label>
+    <label style="min-width:180px">优惠截止<input type="datetime-local" data-promo-local value="" /><input type="hidden" name="promo_ends" data-promo-iso value="" /></label>
     <label style="width:80px">排序<input name="sort" type="number" value="100" /></label>
     <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" name="active" checked style="width:auto" /> 上架</label>
     <button type="submit">新增</button>
@@ -267,6 +300,39 @@ for (const r of allOptions) {
       document.addEventListener("input", function (e) {
         var t = e.target;
         if (t && t.matches && t.matches("input[data-usd-cny]")) render(t);
+      });
+
+      // Promo deadline: the visible <input type=datetime-local> is in the
+      // operator's LOCAL timezone; the submitted hidden field carries the UTC ISO
+      // string that catalog.ts parses. Convert both ways so what you see = what
+      // you set, regardless of server timezone.
+      function pad(n) { return String(n).padStart(2, "0"); }
+      function toLocalInput(d) {
+        return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+          "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+      }
+      document.querySelectorAll("input[data-promo-local]").forEach(function (local) {
+        var hidden = local.parentNode.querySelector("input[data-promo-iso]");
+        if (!hidden) return;
+        if (hidden.value) {
+          var d0 = new Date(hidden.value);
+          if (!isNaN(d0.getTime())) local.value = toLocalInput(d0);
+        }
+        local.addEventListener("input", function () {
+          if (local.value) {
+            var d = new Date(local.value);
+            hidden.value = isNaN(d.getTime()) ? "" : d.toISOString();
+          } else {
+            hidden.value = "";
+          }
+        });
+      });
+      // Render stored UTC deadlines as the operator's local time in the table.
+      document.querySelectorAll("[data-iso-display]").forEach(function (el) {
+        var iso = el.getAttribute("data-iso-display");
+        if (!iso) return;
+        var d = new Date(iso);
+        if (!isNaN(d.getTime())) el.textContent = d.toLocaleString();
       });
     })();
   </script>
